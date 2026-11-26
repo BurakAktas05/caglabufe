@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { Order, OrderItem, Product, OrderStatus, BannedUser } from '@/types';
+import { authenticatedFetch } from '@/lib/apiAuth';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -179,41 +180,55 @@ export const saveOrUpdateProduct = (product: Product): Product[] => {
     localStorage.setItem(STORAGE_PRODUCTS_KEY, JSON.stringify(updated));
   }
 
+  const optionsPayload = {
+    ...(typeof product.options === 'object' && !Array.isArray(product.options) ? product.options : {}),
+    ...(product.brand ? { brand: product.brand } : {}),
+  };
+
+  const keywords = product.searchKeywords && product.searchKeywords.length > 0
+    ? product.searchKeywords
+    : Array.from(
+        new Set(
+          [
+            (product.brand || '').toLowerCase(),
+            (product.category || '').toLowerCase(),
+            product.barcode || '',
+            ...product.name.toLowerCase().split(/[\s,\.\-]+/).filter((w) => w.length > 1),
+          ].filter(Boolean)
+        )
+      );
+
+  const productRow = {
+    id: product.id,
+    name: product.name,
+    category: product.category,
+    price: product.price,
+    discount_price: product.discountPrice || null,
+    image_url: product.imageUrl,
+    description: product.description,
+    unit: product.unit || 'Adet',
+    barcode: product.barcode || null,
+    is_available: product.isAvailable,
+    is_kitchen_item: product.isKitchenItem,
+    prep_time_minutes: product.prepTimeMinutes || 0,
+    options: optionsPayload,
+    search_keywords: keywords,
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'product_upsert', data: productRow }),
+      }).catch(() => {});
+    } catch {}
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
-      const optionsPayload = {
-        ...(typeof product.options === 'object' && !Array.isArray(product.options) ? product.options : {}),
-        ...(product.brand ? { brand: product.brand } : {}),
-      };
-
-      const keywords = product.searchKeywords && product.searchKeywords.length > 0
-        ? product.searchKeywords
-        : Array.from(
-            new Set(
-              [
-                (product.brand || '').toLowerCase(),
-                (product.category || '').toLowerCase(),
-                product.barcode || '',
-                ...product.name.toLowerCase().split(/[\s,\.\-]+/).filter((w) => w.length > 1),
-              ].filter(Boolean)
-            )
-          );
-
       supabase.from('products').upsert({
-        id: product.id,
-        name: product.name,
-        category: product.category,
-        price: product.price,
-        discount_price: product.discountPrice || null,
-        image_url: product.imageUrl,
-        description: product.description,
-        unit: product.unit || 'Adet',
-        barcode: product.barcode || null,
-        is_available: product.isAvailable,
-        is_kitchen_item: product.isKitchenItem,
-        prep_time_minutes: product.prepTimeMinutes || 0,
-        options: optionsPayload,
-        search_keywords: keywords,
+        ...productRow,
         updated_at: new Date().toISOString(),
       }).then();
     } catch {}
@@ -228,6 +243,16 @@ export const deleteStoredProduct = (productId: string): Product[] => {
   const updated = current.filter((p) => p.id !== productId);
   if (typeof window !== 'undefined') {
     localStorage.setItem(STORAGE_PRODUCTS_KEY, JSON.stringify(updated));
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'product_delete', id: productId }),
+      }).catch(() => {});
+    } catch {}
   }
 
   if (isSupabaseConfigured() && supabase) {
@@ -306,6 +331,22 @@ export const getStoredOrders = (): Order[] => {
 };
 
 export const fetchOrders = async (): Promise<Order[]> => {
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/admin/data?resource=orders', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data && Array.isArray(json.data)) {
+          const mapped = json.data.map(mapSupabaseOrderToOrder);
+          localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(mapped));
+          return mapped;
+        }
+      }
+    } catch (e) {
+      console.warn('[Admin] fetchOrders via API fallback:', e);
+    }
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
       const { data, error } = await supabase
@@ -331,6 +372,12 @@ export const clearAllStoredOrders = async (): Promise<boolean> => {
   if (typeof window !== 'undefined') {
     localStorage.removeItem(STORAGE_ORDERS_KEY);
     localStorage.removeItem('caglabufe_customer_order_ids_v1');
+    try {
+      const res = await fetch('/api/admin/clear-orders', { method: 'POST' });
+      if (res.ok) return true;
+    } catch {
+      // ignore
+    }
   }
   if (isSupabaseConfigured() && supabase) {
     try {
@@ -345,23 +392,16 @@ export const clearAllStoredOrders = async (): Promise<boolean> => {
 
 export const fetchCustomerOrders = async (orderIds: string[]): Promise<Order[]> => {
   if (!orderIds || orderIds.length === 0) return [];
-  if (isSupabaseConfigured() && supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('orders')
-        .select('*')
-        .in('id', orderIds)
-        .order('created_at', { ascending: false });
-
-      if (!error && data) {
-        return data.map(mapSupabaseOrderToOrder);
-      }
-    } catch (e) {
-      console.warn('[Supabase] fetchCustomerOrders error:', e);
+  try {
+    const response = await authenticatedFetch('/api/orders/mine', { cache: 'no-store' });
+    if (response.ok) {
+      const data = await response.json();
+      return (data.orders || []).map(mapSupabaseOrderToOrder).filter((order: Order) => orderIds.includes(order.id));
     }
+  } catch (error) {
+    console.warn('[orders] Müşteri siparişleri alınamadı:', error);
   }
-  const local = getStoredOrders();
-  return local.filter((o) => orderIds.includes(o.id));
+  return getStoredOrders().filter((order) => orderIds.includes(order.id));
 };
 
 export const VALID_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
@@ -377,149 +417,80 @@ export const isValidStatusTransition = (current: OrderStatus, next: OrderStatus)
 };
 
 export const saveOrder = async (order: Order): Promise<Order> => {
-  // 1. Try server-side order creation API (validates prices server-side)
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/orders/create', {
+  if (typeof window === 'undefined') throw new Error('Sipariş yalnızca uygulamadan oluşturulabilir.');
+  try {
+      const res = await authenticatedFetch('/api/orders/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: order.id,
-          orderNumber: order.orderNumber,
-          userId: order.userId,
           customerName: order.customerName,
           customerPhone: order.customerPhone,
-          items: order.items.map((item: any) => {
-            const p = item.product || {};
-            const productId = item.productId || p.id || '';
-            const productName = item.productName || p.name || 'Ürün';
-            const price = Number(item.price !== undefined ? item.price : (p.discountPrice !== undefined ? p.discountPrice : p.price));
-            const quantity = Number(item.quantity || 1);
-            const validPrice = isNaN(price) || price < 0 ? 0 : price;
-            const validQty = isNaN(quantity) || quantity <= 0 ? 1 : quantity;
-
-            return {
-              productId,
-              productName,
-              price: validPrice,
-              quantity: validQty,
-              selectedOptions: item.selectedOptions,
-              isKitchenItem: Boolean(item.isKitchenItem || p.isKitchenItem),
-              product: {
-                id: productId,
-                name: productName,
-                price: validPrice,
-                discountPrice: p.discountPrice,
-                campaignId: p.campaignId,
-                isKitchenItem: Boolean(item.isKitchenItem || p.isKitchenItem),
-              },
-            };
-          }),
-          deliveryFee: order.deliveryFee,
-          discountAmount: order.discountAmount || 0,
+          items: order.items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            selectedOptions: item.selectedOptions,
+          })),
           appliedCampaignId: order.appliedCampaignId,
           address: order.address,
           paymentMethod: order.paymentMethod,
           orderNote: order.orderNote || '',
-          estimatedDeliveryMinutes: order.estimatedDeliveryMinutes,
+          legal: {
+            termsAccepted: true,
+            privacyNoticeRead: true,
+            distanceSalesAccepted: true,
+          },
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          // Update order with server-validated amounts
-          const serverOrder: Order = {
-            ...order,
-            totalAmount: data.order.totalAmount ?? order.totalAmount,
-            finalAmount: data.order.finalAmount ?? order.finalAmount,
-            status: 'pending',
-          };
-
-          // Sync to local storage
-          const orders = getStoredOrders();
-          const updatedList = [serverOrder, ...orders];
-          if (typeof window !== 'undefined') {
-            localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(updatedList));
-          }
-          broadcastOrderUpdate(serverOrder);
-          return serverOrder;
-        }
-      }
-
-      // If server returned an error, throw it
-      const errData = await res.json().catch(() => ({}));
-      if (errData.error) {
-        throw new Error(errData.error);
-      }
-    } catch (apiError: any) {
-      // If the error has a meaningful message, rethrow it
-      if (apiError.message && !apiError.message.includes('fetch')) {
-        throw apiError;
-      }
-      console.warn('[saveOrder] Server API unavailable, falling back to direct Supabase:', apiError.message);
-    }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'Sipariş sunucuya iletilemedi.');
+      const serverOrder: Order = {
+        ...order,
+        id: data.order.id,
+        orderNumber: data.order.orderNumber,
+        totalAmount: data.order.totalAmount,
+        deliveryFee: data.order.deliveryFee,
+        discountAmount: data.order.discountAmount,
+        finalAmount: data.order.finalAmount,
+        estimatedDeliveryMinutes: data.order.estimatedDeliveryMinutes,
+        createdAt: data.order.createdAt,
+        updatedAt: data.order.createdAt,
+        status: data.order.status,
+      };
+      const updatedList = [serverOrder, ...getStoredOrders().filter((entry) => entry.id !== serverOrder.id)];
+      localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(updatedList));
+      broadcastOrderUpdate(serverOrder);
+      return serverOrder;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Sipariş sunucuya iletilemedi.';
+    throw new Error(message);
   }
-
-  // 2. Fallback: Direct Supabase insert (when server API is unavailable)
-  if (isSupabaseConfigured() && supabase) {
-    const { data, error } = await supabase.from('orders').insert({
-      id: order.id,
-      order_number: order.orderNumber,
-      user_id: order.userId,
-      customer_name: order.customerName,
-      customer_phone: order.customerPhone,
-      items: order.items,
-      total_amount: order.totalAmount,
-      delivery_fee: order.deliveryFee,
-      final_amount: order.finalAmount,
-      discount_amount: order.discountAmount || 0,
-      applied_campaign_id: order.appliedCampaignId || null,
-      address: order.address,
-      payment_method: order.paymentMethod,
-      order_note: order.orderNote || '',
-      status: order.status,
-      estimated_delivery_minutes: order.estimatedDeliveryMinutes,
-    }).select().single();
-
-    if (error) {
-      console.error('[Supabase saveOrder error]:', error.message);
-      throw new Error(`Sipariş sunucuya iletilemedi: ${error.message}`);
-    }
-
-    if (data) {
-      const orders = getStoredOrders();
-      const exists = orders.some((o) => o.id === order.id);
-      const updatedList = exists
-        ? orders.map((o) => (o.id === order.id ? order : o))
-        : [order, ...orders];
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(updatedList));
-      }
-
-      broadcastOrderUpdate(order);
-      return order;
-    }
-    throw new Error('Sipariş kaydedilirken beklenmeyen bir hata oluştu.');
-  }
-
-  // 3. Local/Offline mock mode (only when Supabase keys are not configured)
-  const orders = getStoredOrders();
-  const exists = orders.some((o) => o.id === order.id);
-  const updatedList = exists
-    ? orders.map((o) => (o.id === order.id ? order : o))
-    : [order, ...orders];
-
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(updatedList));
-  }
-
-  broadcastOrderUpdate(order);
-  return order;
 };
 
 export const updateOrderStatus = async (orderId: string, status: OrderStatus): Promise<Order | null> => {
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'order_status', id: orderId, status }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data) {
+          const order = mapSupabaseOrderToOrder(json.data);
+          const orders = getStoredOrders();
+          const updatedList = orders.map((o) => (o.id === orderId ? order : o));
+          localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(updatedList));
+          broadcastOrderUpdate(order);
+          return order;
+        }
+      }
+    } catch (e) {
+      console.warn('[Admin] updateOrderStatus API error:', e);
+    }
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
       // Fetch current status to validate transition
@@ -677,6 +648,30 @@ export const getStoredBannedUsers = (): BannedUser[] => {
  * Used for admin customer selection when banning or managing accounts.
  */
 export const fetchRegisteredProfiles = async (): Promise<RegisteredProfile[]> => {
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/admin/data?resource=profiles', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data && Array.isArray(json.data)) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          return json.data.map((row: any) => ({
+            id: row.id,
+            phone: normalizePhoneNumber(row.phone),
+            fullName: row.full_name || 'Kayıtlı Müşteri',
+            role: row.role || 'customer',
+            isBanned: Boolean(row.is_banned),
+            bannedAt: row.banned_at || undefined,
+            banReason: row.ban_reason || undefined,
+            createdAt: row.created_at,
+          }));
+        }
+      }
+    } catch (e) {
+      console.warn('[Admin] fetchRegisteredProfiles API fallback:', e);
+    }
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
       const { data, error } = await supabase
@@ -729,6 +724,29 @@ export const fetchRegisteredProfiles = async (): Promise<RegisteredProfile[]> =>
  * Fetches banned users list from Supabase 'banned_users' table and updates localStorage cache.
  */
 export const fetchBannedUsers = async (): Promise<BannedUser[]> => {
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/admin/data?resource=banned_users', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data && Array.isArray(json.data)) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const mapped: BannedUser[] = json.data.map((row: any) => ({
+            id: row.id || `ban_${normalizePhoneNumber(row.phone)}`,
+            phone: normalizePhoneNumber(row.phone),
+            name: row.name || 'Müşteri',
+            reason: row.reason || 'Kötü niyetli sipariş',
+            bannedAt: row.banned_at || new Date().toISOString(),
+          }));
+          localStorage.setItem(STORAGE_BANNED_KEY, JSON.stringify(mapped));
+          return mapped;
+        }
+      }
+    } catch (e) {
+      console.warn('[Admin] fetchBannedUsers API fallback:', e);
+    }
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
       const { data, error } = await supabase
@@ -780,6 +798,21 @@ export const banUser = async (phone: string, name: string, reason: string): Prom
     reason: reason.trim() || 'Kötü niyetli kullanım / Sahte sipariş',
     bannedAt: new Date().toISOString(),
   };
+
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ban',
+          phone: cleanPhone,
+          name: newBan.name,
+          reason: newBan.reason,
+        }),
+      }).catch(() => {});
+    } catch {}
+  }
 
   // Sync to Supabase: both banned_users and profiles tables
   if (isSupabaseConfigured() && supabase) {
@@ -834,6 +867,16 @@ export const banUser = async (phone: string, name: string, reason: string): Prom
 
 export const unbanUser = async (phone: string): Promise<void> => {
   const cleanPhone = normalizePhoneNumber(phone);
+
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'unban', phone: cleanPhone }),
+      }).catch(() => {});
+    } catch {}
+  }
 
   if (isSupabaseConfigured() && supabase) {
     try {

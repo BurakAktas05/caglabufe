@@ -2938,3 +2938,23 @@ html[dir="rtl"] .app-toast {
 
 
 
+/* Legal and payment result screens */
+.legal-status { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; padding: 24px; background: #f8fafc; color: #1e293b; }
+.legal-status a { color: #5d3ebc; font-weight: 800; }
+.spin { animation: payment-spin 1s linear infinite; }
+@keyframes payment-spin { to { transform: rotate(360deg); } }
+.cookie-banner { position: fixed; z-index: 10000; left: 14px; right: 14px; bottom: 14px; max-width: 760px; margin: auto; padding: 16px; border-radius: 16px; background: #111827; color: white; box-shadow: 0 16px 50px rgba(0,0,0,.3); display: flex; gap: 16px; align-items: center; justify-content: space-between; font-size: 13px; line-height: 1.5; }
+.cookie-banner p { margin: 0; }
+.cookie-banner a { color: #fde047; }
+.cookie-banner div { display: flex; gap: 8px; flex-shrink: 0; }
+.cookie-banner button { border: 1px solid #fff; border-radius: 9px; padding: 9px 14px; background: transparent; color: #fff; font-weight: 800; cursor: pointer; }
+.cookie-banner button:last-child { background: #fff; color: #111827; }
+@media (max-width: 600px) { .cookie-banner { flex-direction: column; align-items: stretch; } .cookie-banner div { display: grid; grid-template-columns: 1fr 1fr; } }
+.legal-page { max-width: 820px; margin: 0 auto; min-height: 100vh; padding: 32px 18px 80px; color: #334155; line-height: 1.7; }
+.legal-page h1 { color: #111827; font-size: clamp(26px, 5vw, 38px); margin: 22px 0; }
+.legal-page h2 { color: #1e1b4b; font-size: 19px; margin-top: 28px; }
+.legal-page a { color: #5d3ebc; font-weight: 700; }
+.legal-form { display: grid; gap: 15px; margin-top: 24px; }
+.legal-form label { display: grid; gap: 6px; font-weight: 750; }
+.legal-form input, .legal-form select, .legal-form textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px; font: inherit; background: #fff; }
+.legal-form button { border: 0; border-radius: 10px; padding: 12px 16px; background: #5d3ebc; color: white; font-weight: 800; cursor: pointer; }

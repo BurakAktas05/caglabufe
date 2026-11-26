@@ -106,7 +106,8 @@ export type OrderStatus =
 
 export type PaymentMethod =
   | 'cash_at_door'
-  | 'card_at_door';
+  | 'card_at_door'
+  | 'online_card';
 
 export interface OrderItem {
   productId: string;

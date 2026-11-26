@@ -608,7 +608,17 @@ export async function saveSystemSettings(settings: SystemSettings): Promise<void
     }
   }
 
-  // 3. Realtime cross-device sync to Supabase
+  // 3. Sync to admin data endpoint & Supabase
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'settings_save', data: settings }),
+      }).catch(() => {});
+    } catch {}
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
       const { error } = await supabase
@@ -624,6 +634,39 @@ export async function saveSystemSettings(settings: SystemSettings): Promise<void
 }
 
 export async function fetchSystemSettings(): Promise<SystemSettings> {
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/settings');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.settings) {
+          const merged: SystemSettings = { ...DEFAULT_SETTINGS, ...json.settings };
+          if (merged.announcementText && merged.announcementText.includes('15-20')) {
+            merged.announcementText = merged.announcementText.replace(/15-20/g, '20-30');
+          }
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+          if (json.settings.coupons && Array.isArray(json.settings.coupons)) {
+            localStorage.setItem(COUPONS_KEY, JSON.stringify(json.settings.coupons));
+          }
+          if (json.settings.vipNotifications && Array.isArray(json.settings.vipNotifications)) {
+            localStorage.setItem(VIP_NOTIFICATIONS_KEY, JSON.stringify(json.settings.vipNotifications));
+            window.dispatchEvent(new CustomEvent('caglabufe_vip_notif_event', { detail: json.settings.vipNotifications }));
+          }
+          if (json.settings.dormitories && Array.isArray(json.settings.dormitories)) {
+            localStorage.setItem(DORMS_KEY, JSON.stringify(json.settings.dormitories));
+          }
+          if (json.settings.deliveryZones && Array.isArray(json.settings.deliveryZones)) {
+            localStorage.setItem(ZONES_KEY, JSON.stringify(json.settings.deliveryZones));
+          }
+          window.dispatchEvent(new CustomEvent('caglabufe_settings_updated', { detail: merged }));
+          return merged;
+        }
+      }
+    } catch (e) {
+      console.warn('[settings] fetchSystemSettings via API fallback:', e);
+    }
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
       const { data, error } = await supabase
@@ -1172,9 +1215,20 @@ export async function addCampaign(campaign: Omit<Campaign, 'id' | 'createdAt'>):
   const updated = [newCampaign, ...current.filter((c) => c.id !== newCampaign.id)];
   saveCampaignsLocally(updated);
 
+  const row = mapCampaignToRow(newCampaign);
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'campaign_upsert', data: row }),
+      }).catch(() => {});
+    } catch {}
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
-      const { error } = await supabase.from('campaigns').upsert(mapCampaignToRow(newCampaign));
+      const { error } = await supabase.from('campaigns').upsert(row);
       if (error) {
         console.warn('[Supabase] addCampaign error:', error);
       }
@@ -1193,9 +1247,20 @@ export async function updateCampaign(id: string, updates: Partial<Campaign>): Pr
   const updated = current.map((c) => (c.id === id ? updatedItem : c));
   saveCampaignsLocally(updated);
 
+  const row = mapCampaignToRow(updatedItem);
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'campaign_upsert', data: row }),
+      }).catch(() => {});
+    } catch {}
+  }
+
   if (isSupabaseConfigured() && supabase) {
     try {
-      const { error } = await supabase.from('campaigns').upsert(mapCampaignToRow(updatedItem));
+      const { error } = await supabase.from('campaigns').upsert(row);
       if (error) {
         console.warn('[Supabase] updateCampaign error:', error);
       }
@@ -1209,6 +1274,16 @@ export async function deleteCampaign(id: string): Promise<void> {
   const current = getCampaigns();
   const updated = current.filter((c) => c.id !== id);
   saveCampaignsLocally(updated);
+
+  if (typeof window !== 'undefined') {
+    try {
+      fetch('/api/admin/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'campaign_delete', id }),
+      }).catch(() => {});
+    } catch {}
+  }
 
   if (isSupabaseConfigured() && supabase) {
     try {

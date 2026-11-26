@@ -113,6 +113,19 @@ export default function AdminPage() {
         setIsAuthorized(true);
       }
 
+      // Verify active admin session cookie with server
+      fetch('/api/admin/session', { cache: 'no-store' })
+        .then((res) => {
+          if (res.ok) {
+            setIsAuthorized(true);
+            sessionStorage.setItem('caglabufe_admin_auth', 'active');
+          } else if (res.status === 401) {
+            setIsAuthorized(false);
+            sessionStorage.removeItem('caglabufe_admin_auth');
+          }
+        })
+        .catch(() => {});
+
       setNotificationPerm(getNotificationPermission());
     }
   }, []);

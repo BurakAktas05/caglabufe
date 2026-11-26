@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
 import { PaymentMethod, Product } from '@/types';
 import { getSmartRecommendations } from '@/lib/recommendationEngine';
@@ -23,6 +24,7 @@ import {
   Gift,
   Clock,
   PhoneCall,
+  ShieldCheck,
 } from 'lucide-react';
 
 import { normalizePhoneNumber } from '@/lib/security';
@@ -75,6 +77,7 @@ export const CartDrawer = () => {
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [showPhonePrompt, setShowPhonePrompt] = useState(false);
   const [checkoutPhone, setCheckoutPhone] = useState('');
+  const [legalAccepted, setLegalAccepted] = useState(false);
 
   const handleSaveCheckoutPhone = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -175,6 +178,10 @@ export const CartDrawer = () => {
     }
     if (!selectedAddress) {
       setIsAddressModalOpen(true);
+      return;
+    }
+    if (!legalAccepted) {
+      showToast('Siparişi tamamlamak için sözleşmeleri okuyup onaylamalısınız.', 'warning');
       return;
     }
     setIsSubmitting(true);
@@ -756,8 +763,8 @@ export const CartDrawer = () => {
 
               {/* Payment Method */}
               <div style={{ marginBottom: '14px', width: '100%', boxSizing: 'border-box' }}>
-                <label className="form-label">{t('paymentMethodDoor', 'Ödeme Yöntemi (Kapıda)')}</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', width: '100%', boxSizing: 'border-box' }}>
+                <label className="form-label">{t('paymentMethodDoor', 'Ödeme Yöntemi')}</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px', width: '100%', boxSizing: 'border-box' }}>
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash_at_door')}
@@ -802,8 +809,27 @@ export const CartDrawer = () => {
                     <CreditCard size={20} />
                     <span>{t('cardAtDoorShort', 'Kapıda Kart (POS)')}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('online_card')}
+                    style={{
+                      padding: '10px', borderRadius: '8px', cursor: 'pointer', minWidth: 0,
+                      border: paymentMethod === 'online_card' ? '2px solid #16A34A' : '1px solid #E5E7EB',
+                      backgroundColor: paymentMethod === 'online_card' ? '#F0FDF4' : '#FFFFFF',
+                      color: paymentMethod === 'online_card' ? '#166534' : '#4B5563',
+                      fontWeight: 700, fontSize: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px',
+                    }}
+                  >
+                    <ShieldCheck size={20} />
+                    <span>Online Kart</span>
+                  </button>
                 </div>
               </div>
+
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 11, color: '#475569', marginBottom: 14, lineHeight: 1.5 }}>
+                <input type="checkbox" checked={legalAccepted} onChange={(event) => setLegalAccepted(event.target.checked)} style={{ marginTop: 2 }} />
+                <span><Link href="/terms" target="_blank">Kullanım koşulları ve mesafeli satış ön bilgilendirmesini</Link> okudum; <Link href="/privacy" target="_blank">KVKK aydınlatma metnini</Link> inceledim ve siparişi onaylıyorum.</span>
+              </label>
 
               {/* Müşteri Talebi & Tercihleri (Alternatif veya İptal Ürün İçin Arama Tercihi) */}
               <div

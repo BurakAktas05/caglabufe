@@ -1279,21 +1279,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       }
       setAppliedCoupon(null);
 
-      // Sync customer profile to Supabase profiles table
-      if (isSupabaseConfigured() && supabase) {
-        supabase
-          .from('profiles')
-          .upsert(
-            {
-              phone: cleanUserPhone,
-              full_name: safeCustomerName,
-              role: 'customer',
-            },
-            { onConflict: 'phone' }
-          )
-          .then();
-      }
-
       // Save order ID to this customer's device for tracking & push notifications
       recordCustomerOrderId(saved.id);
       lastKnownStatusRef.current[saved.id] = saved.status;
@@ -1320,8 +1305,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       }
       clearCart();
       setIsCartOpen(false);
+      if (saved.paymentMethod === 'online_card' && typeof window !== 'undefined') {
+        window.location.assign(`/payment/${encodeURIComponent(saved.id)}`);
+        return saved;
+      }
       setActiveTrackingOrder(saved);
-      showToast(`Siparişiniz alındı! Sipariş No: ${orderNumber}`, 'success');
+      showToast(`Siparişiniz alındı! Sipariş No: ${saved.orderNumber}`, 'success');
       return saved;
     } catch (err: unknown) {
       console.error('[placeOrder error]:', err);
