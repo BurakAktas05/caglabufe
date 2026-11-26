@@ -34,6 +34,12 @@ yarn-error.log*
 .env*
 !.env.example
 
+# Play Store / TWA / Keystore
+*.keystore
+*.jks
+*.aab
+android-twa/
+
 # vercel
 .vercel
 

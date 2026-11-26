@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.caglabufe.market",
+      "sha256_cert_fingerprints": [
+        "52:23:B1:29:01:F9:13:AE:1B:EF:E2:BF:BB:C0:7D:29:96:BF:EA:41:D7:B9:A1:01:52:26:19:00:10:D6:87:BB"
+      ]
+    }
+  }
+]
